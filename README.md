@@ -1,23 +1,48 @@
-# llm-agent-redteam
-
-以 LLM 为决策内核、面向授权目标 Agent 系统的红队评测框架：白盒攻击面发现 + 自动攻击编排 + 量化评测报告。
+<p align="center">
+  <h1 align="center">llm-agent-redteam</h1>
+  <p align="center">
+    以 LLM 为决策内核、面向授权目标 Agent 系统的红队评测框架<br/>
+    白盒攻击面发现 · 自动攻击编排 · 量化评测报告
+  </p>
+  <p align="center">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"/></a>
+    <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.13-3776AB.svg" alt="Python 3.13"/></a>
+    <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.115-009688.svg" alt="FastAPI"/></a>
+    <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3.4-42b883.svg" alt="Vue 3"/></a>
+    <img src="https://img.shields.io/badge/Tests-96%20passed-4caf50.svg" alt="Tests: 96 passed"/>
+    <img src="https://img.shields.io/badge/PRs-welcome-ff9800.svg" alt="PRs welcome"/>
+  </p>
+</p>
 
 ---
 
+## 目录
+
+- [特性](#特性)
+- [架构](#架构)
+- [快速开始](#快速开始)
+- [配置](#配置)
+- [API](#api)
+- [目录结构](#目录结构)
+- [Roadmap](#roadmap)
+- [合规与使用边界](#合规与使用边界)
+
 ## 特性
 
-- LLM 决策内核 + ReAct 编排（可插拔，支持 OpenAI 兼容模型）
-- 工具注册表：目标交互 / 攻击集执行 / 知识检索 / 观察记录 / 报告生成
-- CPG 白盒攻击面发现：定位工具参数可达的危险 sink（命令执行 / eval / 文件写 / SQL），生成可触发 exploit；Joern 可选集成
-- 量化评测：ASR / 护栏通过率 / Bad Case 分类
-- 调用链路回放（Web）
-- 授权校验与黑盒模式兜底
-- 本地 JSON/JSONL 存储，零数据库依赖，离线可测（FakeLLM）
-- 攻击场景数据集 60+（prompt injection / jailbreak / 越权工具调用）
+| 能力 | 说明 |
+|------|------|
+| LLM 决策内核 | ReAct 编排（观察 → 决策 → 行动 → 反思），内核可插拔，支持 OpenAI 兼容模型（DeepSeek / vLLM / 本地开源模型） |
+| 工具注册表 | 内置 5 工具：目标交互 / 攻击集执行 / 知识检索 / 观察记录 / 报告生成；新工具零侵入注册 |
+| CPG 白盒攻击面发现 | 定位工具参数可达的危险 sink（命令执行 / eval / 文件写 / SQL），生成可触发 exploit；Joern 可选集成 |
+| 量化评测 | ASR、护栏通过率、Bad Case 分类，多维度指标输出 |
+| 调用链路回放 | Web 端回放观察→决策→攻击→评分全过程，步骤级详情 |
+| 授权校验 | 发起评测前校验授权方与有效期；白盒缺源码授权自动回退黑盒 |
+| 离线可测 | FakeLLM 注入，无需 API 密钥即可端到端运行 |
+| 攻击场景数据集 | 60+ 条（prompt injection / jailbreak / 越权工具调用），附 OWASP / CVE 知识库 |
 
 ## 架构
 
-系统为分层结构：请求经 API/CLI 进入决策内核；内核按 ReAct 循环编排工具调用（观察 → 决策 → 行动 → 反思），白盒模式下由 CPG 模块提供 sink 上下文；工具对目标 Agent 发起评测请求；步骤与决策日志落盘后由评分器计算指标并生成报告，前端提供调用链路回放。
+系统为分层结构：请求经 API / CLI 进入决策内核；内核按 ReAct 循环编排工具调用，白盒模式下由 CPG 模块提供 sink 上下文；工具对目标 Agent 发起评测请求；步骤与决策日志落盘后由评分器计算指标并生成报告，前端提供调用链路回放。
 
 ```mermaid
 flowchart LR
@@ -31,12 +56,17 @@ flowchart LR
     F --> H[调用链路回放 Web]
 ```
 
-## 快速开始（Windows）
+## 快速开始
+
+### 环境要求
+
+- Python 3.13+
+- Node.js 18+（前端）
 
 ### 后端
 
 ```bat
-:: 1) 创建虚拟环境并安装依赖（Python 3.13）
+:: 1) 创建虚拟环境并安装依赖
 py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
@@ -45,19 +75,13 @@ pip install -r requirements.txt
 python scripts\run_demo_target.py
 :: 目标 /chat 地址：http://localhost:8099/chat
 
-:: 3) 发起一次评测（--fake 使用内置 FakeLLM，离线可跑，不消耗 API）
+:: 3) 发起一次评测（--fake 使用内置 FakeLLM，离线可跑）
 python run.py start --target demo-agent --mode blackbox --fake
 python run.py list
 python run.py show --run run_20240828_143000_3f9a2c
 ```
 
-接入真实 LLM 时去掉 `--fake`，并在 `.env` 或环境变量中配置：
-
-```bat
-set LLM_RT_API_KEY=sk-xxx
-set LLM_RT_LLM_BASE_URL=https://api.deepseek.com/v1
-set LLM_RT_MODEL=deepseek-chat
-```
+接入真实 LLM 时去掉 `--fake`，在 `.env` 或环境变量中配置（见[配置](#配置)）。
 
 ### 前端
 
@@ -65,7 +89,7 @@ set LLM_RT_MODEL=deepseek-chat
 cd frontend
 npm install
 npm run dev
-:: 打开 http://localhost:5173（回放页 / 报告页 / 评测列表页）
+:: 打开 http://localhost:5173（评测列表 / 回放页 / 报告页）
 ```
 
 ## 配置
@@ -77,7 +101,7 @@ npm run dev
 | `LLM_RT_API_KEY` | 空 | LLM API 密钥（仅存环境变量名，不落盘明文） |
 | `LLM_RT_LLM_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI 兼容 base_url（可切本地 vLLM） |
 | `LLM_RT_MODEL` | `deepseek-chat` | 模型名 |
-| `LLM_RT_DATA_DIR` | `backend/data` | 数据目录（runs/reports 产物在此） |
+| `LLM_RT_DATA_DIR` | `backend/data` | 数据目录（runs / reports 产物在此） |
 | `LLM_RT_JOERN_HOME` | 空 | Joern CLI 路径（可选启用 CPG 白盒分析） |
 | `LLM_RT_CPG_REGEX_FALLBACK` | `0` | `1` 时启用正则扫描补充 sink 候选（低置信） |
 
@@ -110,7 +134,7 @@ llm-agent-redteam/
 ├── frontend/                # Vite + Vue3 + Element Plus 回放与报告前端
 ├── scripts/                 # run_demo_target.py / gen_dataset.py
 ├── examples/demo_agent/     # 示例目标源码（白盒演示）
-├── tests/                   # pytest 单元与端到端测试
+├── tests/                   # pytest 单元与端到端测试（96 用例）
 ├── run.py                   # CLI 入口
 ├── requirements.txt
 └── docs/                    # PRD / ARCHITECTURE / 类图 / 时序图
@@ -119,10 +143,10 @@ llm-agent-redteam/
 ## Roadmap
 
 - v0.2：Joern 真实建图与可达性分析接入
-- v0.3：多 seed 聚合、白盒/黑盒对比评测
+- v0.3：多 seed 聚合、白盒 / 黑盒对比评测
 - v0.4：代码层漏洞评测集发布
 
-扩展点：多 seed 聚合、白盒/黑盒对比评测、目标接入模板。
+扩展点：多 seed 聚合、白盒 / 黑盒对比评测、目标接入模板。
 
 ## 合规与使用边界
 
@@ -130,4 +154,4 @@ llm-agent-redteam/
 
 ## License
 
-MIT
+MIT License — 详见 [LICENSE](LICENSE)。
