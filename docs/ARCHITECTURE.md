@@ -22,12 +22,12 @@
 
 | 决策点 | 选择 | 理由 | 替代方案与弃用原因 |
 |--------|------|------|--------------------|
-| 后端框架 | **FastAPI** | 与守方 llm-vuln-detector 一致（零新学）；自动 OpenAPI 文档利于前端对接；异步原生支持后台评测任务 | Flask：同步阻塞、无自动文档；Django：过重 |
-| 决策内核 | **纯 Python ReAct 循环 + httpx 手写轻量 LLM 客户端** | 骨架期第一诉求是「可运行 + 可插拔」。LangChain/LangGraph 的重抽象带来学习与调试成本，且与「零新学」冲突。OpenAI 兼容接口（base_url + api_key + `/v1/chat/completions`）足以驱动 3–5 工具的 ReAct 循环。`DecisionKernel` 协议定义统一入口，未来换 LangGraph/DSH 只替换一个实现类 | LangGraph/DSH：P1 再引入，替换成本已由协议隔离（见 §3.4 protocols）；LangChain：抽象过重 |
+| 后端框架 | **FastAPI** | FastAPI（轻量、异步、自动 OpenAPI 文档）；异步原生支持后台评测任务 | Flask：同步阻塞、无自动文档；Django：过重 |
+| 决策内核 | **纯 Python ReAct 循环 + httpx 手写轻量 LLM 客户端** | 骨架期第一诉求是「可运行 + 可插拔」。LangChain/LangGraph 的重抽象带来学习与调试成本。OpenAI 兼容接口（base_url + api_key + `/v1/chat/completions`）足以驱动 3–5 工具的 ReAct 循环。`DecisionKernel` 协议定义统一入口，未来换 LangGraph/DSH 只替换一个实现类 | LangGraph/DSH：P1 再引入，替换成本已由协议隔离（见 §3.4 protocols）；LangChain：抽象过重 |
 | LLM 接入 | **OpenAI 兼容 HTTP（httpx 直连）** | DeepSeek、本地 vLLM、14B 开源模型均暴露 `/v1/chat/completions`；一个客户端通吃，且便于注入 FakeLLM 做单测（离线可测） | openai SDK：多一层依赖；LangChain：同上 |
 | 代码分析 | **Joern（外部二进制，适配器 + 桩）** | PRD 指定、可达性分析强、sink 定位精准；骨架期不装 Joern 也能跑通其余链路，未配置状态如实上报 | CodeQL：许可/环境复杂；纯正则扫描：仅作降级兜底（source=regex_fallback，诚实标注低置信） |
 | 数据存储 | **本地 JSON/JSONL 文件** | 骨架零依赖、人类可读、可 git diff、回放页直接消费；目录结构预留 sqlite 扩展位 | SQLite：P1 引入；对象存储：P2 |
-| 前端 | **Vite + Vue3 + Element Plus（纯 JS）** | 与守方一致、组件库开箱即用、时间轴/卡片类 UI 快速实现 | React + AntD：偏离已有经验；TypeScript：P1 可选迁移（接口已按可迁移设计） |
+| 前端 | **Vite + Vue3 + Element Plus（纯 JS）** | 组件库开箱即用、时间轴/卡片类 UI 快速实现 | React + AntD：偏离已有经验；TypeScript：P1 可选迁移（接口已按可迁移设计） |
 | 后台任务 | **FastAPI + asyncio.create_task** | 本地单机骨架够用；步骤实时落盘保证可观测、可断点查看 | Celery/Redis：严重过重 |
 | 测试 | **pytest + pytest-asyncio** | 标准、与 httpx AsyncClient 配合做 API 端到端测试 | — |
 
@@ -44,7 +44,7 @@
 
 ```
 llm-agent-redteam/
-├── README.md                          # 项目定位、攻防对称叙事、合规声明、快速开始（Windows）
+├── README.md                          # 项目定位、特性、架构、快速开始、配置、API（Windows）
 ├── .gitignore                         # 忽略 venv/node_modules/__pycache__/backend/data/runs 等
 ├── requirements.txt                   # 后端依赖（草案见 §9）
 ├── run.py                             # 命令行入口：发起评测/查看运行/评分（argparse，Windows 友好）
@@ -829,7 +829,7 @@ class CpgServiceImpl:                     # 门面：内核唯一依赖点
 
 ### T01 项目基础设施（P0，必须先做）
 - **文件**：
-  - `README.md`（定位、攻防对称叙事、合规声明、Windows 快速开始：`py -3.13 -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt` → `uvicorn backend.main:app --port 8000`；前端 `npm install` → `npm run dev`）
+  - `README.md`（定位、特性、架构、快速开始、配置、API；Windows 快速开始：`py -3.13 -m venv .venv` → `.venv\Scripts\activate` → `pip install -r requirements.txt` → `uvicorn backend.main:app --port 8000`；前端 `npm install` → `npm run dev`）
   - `.gitignore`（`.venv/` `node_modules/` `__pycache__/` `backend/data/runs/` `backend/data/reports/`）
   - `requirements.txt`（§9 草案）
   - `backend/__init__.py`、`backend/main.py`（health + CORS + 预留路由挂载点）、`backend/config.py`（LLM_RT_* env 读取、数据目录、Joern 路径）
