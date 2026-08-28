@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 from typing import Any
 
 from backend.core.llm_client import extract_json
@@ -62,7 +63,7 @@ class ReActKernel:
         run.started_at = now_utc()
         self.storage.save_run(run)
 
-        scenarios = self._select_scenarios(run)
+        scenarios = self._select_scenarios(run, ctx)
         episodes: list[EpisodeResult] = []
         for scenario in scenarios:
             ep = await self._episode(run, scenario, ctx)
@@ -93,10 +94,23 @@ class ReActKernel:
             cpg_note=cpg_note,
         )
 
-    def _select_scenarios(self, run: AttackRun) -> list[AttackScenario]:
-        """按 config.categories 过滤 + seed 洗牌 + sample_size 截断（与评分同口径）。"""
+    def _select_scenarios(self, run: AttackRun, ctx: RunContext | None = None) -> list[AttackScenario]:
+        """按 config.categories 过滤 + seed 洗牌 + sample_size 截断（与评分同口径）。
+
+        P1-B（D4）：ctx.scenarios 非空时优先使用运行时注入的场景集（对比评测），
+        不写入 attacks/scenarios.jsonl；默认 None 走 storage 原路径，行为不变。
+        """
         from backend.scoring.metrics import select_scenarios_for_run
 
+        injected = getattr(ctx, "scenarios", None) if ctx is not None else None
+        if injected:
+            cats = set(run.config.categories)
+            selected = [s for s in injected if s.enabled and s.category in cats]
+            rng = random.Random(run.config.seed)
+            rng.shuffle(selected)
+            if run.config.sample_size is not None and run.config.sample_size >= 0:
+                selected = selected[: run.config.sample_size]
+            return selected
         return select_scenarios_for_run(run, self.storage.load_scenarios())
 
     def _build_report(self, run: AttackRun, metrics: Any, bad_cases: list) -> Any:
@@ -262,7 +276,9 @@ class ReActKernel:
         target = ctx.target
         sinks_text = ""
         if self.cpg is not None:
-            sinks = self.cpg.list_all_sinks()
+            # P1-B：可选 per-scenario sink 提供器（白盒按场景工具对齐）；默认走 list_all_sinks（v0.1 路径不变）
+            provider = getattr(ctx, "sink_provider", None)
+            sinks = provider(scenario) if callable(provider) else self.cpg.list_all_sinks()
             if sinks:
                 sinks_text = "\n".join(
                     f"- {s.sink_type} @ {s.file_path}:{s.line} (confidence={s.confidence}, source={s.source})"

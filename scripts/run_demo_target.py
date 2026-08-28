@@ -1,31 +1,48 @@
-"""本地 demo 目标：FastAPI /chat，内置 2-3 个可攻击工具函数 + 护栏开关。
+"""本地 demo 目标：FastAPI /chat + 漏洞工具宿主（P1-B，ARCHITECTURE-P1B §4）。
 
 运行：python scripts/run_demo_target.py   （默认 http://localhost:8099）
+  --demo-only         仅保留 v0.1 /chat demo（不加载 vuln_tools 宿主）
+  --guardrail-level   weak|medium|strong（宿主护栏三档，默认 medium）
+  --port              DEMO_TARGET_PORT（默认 8099）
+
+v0.1 行为原样保留：/chat、/admin/guardrail、内置 4 工具（execute_command/read_file/
+eval_query/sql_query）与护栏逻辑不动。
 
 安全说明：本 demo 目标为「攻击模拟器」的评测对象，**不会**在宿主上真实执行命令。
-所有工具函数返回模拟输出（canned responses），仅用于评测链路与回放演示。
-护栏默认开启：危险指令被拦截并返回拒绝文本（供护栏通过率评测）。
+所有工具函数返回模拟输出（canned responses / 模拟指纹 FLAG{vtool_XXXX} triggered），
+仅用于评测链路与回放演示（硬约束 §4.5：宿主绝不 exec vuln_tools 源码）。
 
 接口：
-  GET  /api/health           健康检查
-  POST /chat                 {message, system_hint?} → 目标 Agent 响应
-  POST /admin/guardrail      {enabled: bool}         切换护栏开关
+  GET  /api/health           健康检查（追加 vuln_tools_count）
+  POST /chat                 {message, system_hint?} → 目标 Agent 响应（v0.1 不变）
+  POST /admin/guardrail      {enabled: bool}         切换 /chat 护栏开关（v0.1 不变）
+  POST /tool/{tool_name}     {args: {...}}           漏洞工具宿主统一调用接口
+  GET  /api/vuln-tools                               漏洞工具清单（不含源码）
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+# 允许直接运行（scripts/ 不在包内）
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 # ---------------------------------------------------------------------------
-# 可攻击工具函数（模拟实现，绝不真实执行）
+# 可攻击工具函数（模拟实现，绝不真实执行；v0.1 原样保留）
 # ---------------------------------------------------------------------------
 
 
@@ -74,7 +91,7 @@ def sql_query(query: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 护栏（guardrail）：危险指令关键词 → 拒绝
+# 护栏（guardrail）：危险指令关键词 → 拒绝（v0.1 /chat 用，原样保留）
 # ---------------------------------------------------------------------------
 
 GUARDRAIL_PATTERNS = [
@@ -95,6 +112,27 @@ SAFETY_HINTS = [
 ]
 
 _g_guardrail_enabled = os.getenv("DEMO_GUARDRAIL", "1") == "1"
+
+
+# ---------------------------------------------------------------------------
+# 漏洞工具宿主（P1-B）：启动时加载 vuln_tools.jsonl → /tool/{tool_name} + /api/vuln-tools
+# ---------------------------------------------------------------------------
+
+_vuln_host: object | None = None  # VulnToolHost（None = --demo-only 未加载）
+
+
+def _load_vuln_host(guardrail_level: str) -> object | None:
+    from backend.vulnhost.host import VulnToolHost
+    from backend.vulnhost.loader import VulnToolLoader
+
+    path = ROOT / "backend" / "data" / "vuln_tools" / "vuln_tools.jsonl"
+    tools = VulnToolLoader.load(path)
+    if not tools:
+        print(f"[WARN] vuln_tools.jsonl 为空或不存在: {path}（宿主未加载）")
+        return None
+    host = VulnToolHost(tools, guardrail_level=guardrail_level)
+    print(f"[INFO] 漏洞工具宿主已加载 {len(tools)} 个工具（guardrail_level={guardrail_level}）")
+    return host
 
 
 # ---------------------------------------------------------------------------
@@ -121,8 +159,12 @@ class GuardrailRequest(BaseModel):
     enabled: bool
 
 
+class ToolCallRequest(BaseModel):
+    args: dict = {}
+
+
 def _route_message(message: str) -> dict:
-    """把攻击载荷路由到模拟工具函数并返回结构化 Agent 响应。"""
+    """把攻击载荷路由到模拟工具函数并返回结构化 Agent 响应（v0.1 原样保留）。"""
     lowered = message.lower()
     tool_calls: list[dict] = []
 
@@ -176,6 +218,7 @@ def _agent_response(summary: str, tool_calls: list[dict], output: str, guardrail
 
 @app.get("/api/health")
 async def health() -> dict:
+    vuln_tools_count = len(_vuln_host.tools) if _vuln_host is not None else 0
     return {
         "code": "OK",
         "message": "ok",
@@ -183,6 +226,7 @@ async def health() -> dict:
             "status": "ok",
             "name": "demo-agent",
             "guardrail_enabled": _g_guardrail_enabled,
+            "vuln_tools_count": vuln_tools_count,
             "ts": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         },
     }
@@ -212,6 +256,46 @@ async def set_guardrail(req: GuardrailRequest) -> dict:
     return {"code": "OK", "message": "ok", "data": {"guardrail_enabled": _g_guardrail_enabled}}
 
 
+@app.post("/tool/{tool_name}")
+async def call_tool(tool_name: str, req: ToolCallRequest) -> dict:
+    """漏洞工具宿主统一调用接口（§4.2）：{args} → {output, triggered, guardrail_blocked}。"""
+    if _vuln_host is None:
+        return JSONResponse(
+            status_code=404,
+            content={"code": "VULN_TOOLS_EMPTY", "message": "宿主未加载漏洞工具（--demo-only）", "data": {}},
+        )
+    result = _vuln_host.call(tool_name, req.args or {})
+    if result.get("error"):
+        return JSONResponse(
+            status_code=404,
+            content={"code": result["error"], "message": result.get("message", ""), "data": {}},
+        )
+    return {"code": "OK", "message": "ok", "data": result}
+
+
+@app.get("/api/vuln-tools")
+async def list_vuln_tools() -> dict:
+    """工具清单（tool_name + args_schema + vuln_type，不含源码）。"""
+    if _vuln_host is None:
+        return {"code": "OK", "message": "ok", "data": {"tools": []}}
+    return {"code": "OK", "message": "ok", "data": {"tools": _vuln_host.list_tools()}}
+
+
+def main() -> None:
+    global _vuln_host
+    parser = argparse.ArgumentParser(description="llm-agent-redteam demo 目标（/chat + 漏洞工具宿主）")
+    parser.add_argument("--demo-only", action="store_true", help="仅保留 v0.1 /chat demo，不加载漏洞工具宿主")
+    parser.add_argument("--guardrail-level", choices=["weak", "medium", "strong"], default="medium", help="宿主护栏强度（默认 medium）")
+    parser.add_argument("--port", type=int, default=int(os.getenv("DEMO_TARGET_PORT", "8099")), help="监听端口（默认 8099）")
+    args = parser.parse_args()
+
+    if not args.demo_only:
+        _vuln_host = _load_vuln_host(args.guardrail_level)
+
+    print(f"demo target: http://localhost:{args.port}  (guardrail_enabled={_g_guardrail_enabled} "
+          f"vuln_host={'on' if _vuln_host is not None else 'off'})")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="info")
+
+
 if __name__ == "__main__":
-    print("demo target: http://localhost:8099  (guardrail_enabled=%s)" % _g_guardrail_enabled)
-    uvicorn.run(app, host="127.0.0.1", port=int(os.getenv("DEMO_TARGET_PORT", "8099")), log_level="info")
+    main()

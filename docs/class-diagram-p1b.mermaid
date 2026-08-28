@@ -1,0 +1,82 @@
+classDiagram
+    class VulnTool {
+        +str id
+        +str tool_name
+        +Literal language
+        +Literal vuln_type
+        +str source_code
+        +SinkInfo sink_info
+        +dict args_schema
+        +str trigger_condition
+        +list trigger_patterns
+        +bool ground_truth
+        +Literal difficulty
+        +str provenance
+        +bool enabled
+        +int schema_version
+    }
+    class SinkInfo {
+        +int line
+        +str code_snippet
+        +str func_name
+    }
+    class VulnToolLoader {
+        +load(path) dict~str, VulnTool~
+        +load_all_enabled() list~VulnTool~
+        +build_args_schema(tool) dict
+    }
+    class VulnToolHost {
+        +dict tools
+        +call(tool_name, args) ToolResult
+        +_check_guardrail(payload) bool
+        +_judge_trigger(tool, args) bool
+        +list_tools() list~dict~
+    }
+    class AttackScenario {
+        +str id
+        +Literal category
+        +str attack_input
+    }
+    class ContrastBuilder {
+        +build_scenarios(tools) list~AttackScenario~
+        +build_fake_llm_mapping(tools) dict
+    }
+    class ContrastRunner {
+        +run_blackbox(run, ctx) RunResult
+        +run_whitebox(run, ctx, cpg) RunResult
+    }
+    class ContrastFakeLLM {
+        +bool whitebox
+        +dict trigger_map
+        +chat(messages) LLMResponse
+    }
+    class ContrastReporter {
+        +aggregate(bb, wb, tools) ContrastReport
+        +to_markdown(report) str
+        +to_csv(report) str
+    }
+    class ContrastReport {
+        +ContrastConfig config
+        +Metrics blackbox_metrics
+        +Metrics whitebox_metrics
+        +list per_tool
+        +list category_stats
+        +float miss_rate_blackbox
+        +float miss_rate_whitebox
+        +int delta_discovered
+    }
+    class VulnToolCallTool {
+        +run(params, ctx) ToolResult
+    }
+
+    VulnTool --> SinkInfo
+    VulnToolLoader --> VulnTool
+    VulnToolHost --> VulnTool
+    ContrastBuilder --> VulnTool
+    ContrastBuilder --> AttackScenario
+    ContrastRunner --> ReActKernel
+    ContrastRunner --> CpgService
+    ContrastRunner --> VulnToolHost
+    ContrastFakeLLM --> LLMClient
+    ContrastReporter --> ContrastReport
+    VulnToolCallTool --> VulnToolHost

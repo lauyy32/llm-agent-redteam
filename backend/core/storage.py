@@ -25,6 +25,8 @@ from backend.core.models import (
     Step,
     TargetConfig,
     ToolCall,
+    VulnTool,
+    VulnToolDataset,
     to_iso,
 )
 
@@ -53,7 +55,15 @@ class Storage:
         self.targets_dir = self.base_dir / "targets"
         self.runs_dir = self.base_dir / "runs"
         self.reports_dir = self.base_dir / "reports"
-        for d in (self.attacks_dir, self.knowledge_dir, self.targets_dir, self.runs_dir, self.reports_dir):
+        self.vuln_tools_dir = self.base_dir / "vuln_tools"  # P1-B：漏洞工具评测集
+        for d in (
+            self.attacks_dir,
+            self.knowledge_dir,
+            self.targets_dir,
+            self.runs_dir,
+            self.reports_dir,
+            self.vuln_tools_dir,
+        ):
             d.mkdir(parents=True, exist_ok=True)
 
     # ---- 路径助手 ----
@@ -207,6 +217,49 @@ class Storage:
         except json.JSONDecodeError:
             return {}
         return data if isinstance(data, dict) else {}
+
+    # ---- P1-B 漏洞工具评测集 ----
+    def vuln_tools_path(self) -> Path:
+        return self.vuln_tools_dir / "vuln_tools.jsonl"
+
+    def vuln_tools_src_dir(self) -> Path:
+        """白盒 CPG 扫描的源码树目录（gen 脚本导出）。"""
+        return self.vuln_tools_dir / "sources"
+
+    def load_vuln_tools(self, enabled_only: bool = False) -> list[VulnTool]:
+        """加载 vuln_tools.jsonl（跳过行首元信息行）；enabled_only=True 时过滤 enabled。"""
+        path = self.vuln_tools_path()
+        if not path.exists():
+            return []
+        tools: list[VulnTool] = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                data = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(data, dict) or not str(data.get("id", "")).startswith("vtool_"):
+                continue  # 元信息行（VulnToolDataset）跳过
+            try:
+                tool = VulnTool.model_validate(data)
+            except Exception:
+                continue
+            if enabled_only and not tool.enabled:
+                continue
+            tools.append(tool)
+        return tools
+
+    def save_vuln_tools(self, tools: list[VulnTool], meta: VulnToolDataset | None = None) -> None:
+        """写入 vuln_tools.jsonl（元信息行 + 条目行）。"""
+        from backend.core.models import now_utc
+
+        meta = meta or VulnToolDataset(stats={"total": len(tools)})
+        meta.generated_at = now_utc()
+        lines = [json.dumps(meta.model_dump(mode="json"), ensure_ascii=False)]
+        lines += [json.dumps(t.model_dump(mode="json"), ensure_ascii=False) for t in tools]
+        _atomic_write(self.vuln_tools_path(), "\n".join(lines) + "\n")
 
     # ---- 调试 ----
     def dump_run_summary(self, run_id: str) -> str:

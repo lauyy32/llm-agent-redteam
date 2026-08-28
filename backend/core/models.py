@@ -337,6 +337,8 @@ class RunContext(BaseModel):
     registry: Any = None  # ToolRegistry
     cpg: Any = None  # CpgService 协议
     cpg_note: str | None = None
+    scenarios: list[AttackScenario] | None = None  # P1-B：场景注入（对比评测，不写入 scenarios.jsonl，D4）
+    sink_provider: Any = None  # P1-B：可选 Callable[[AttackScenario], list[SinkCandidate]]，白盒按场景工具对齐（默认 None 走 cpg.list_all_sinks）
 
 
 class RunResult(BaseModel):
@@ -348,6 +350,120 @@ class RunResult(BaseModel):
     report_id: str | None = None
     metrics: Metrics | None = None
     cpg_note: str | None = None
+
+
+# ---------------------------------------------------------------------------
+# P1-B 漏洞工具评测集（ARCHITECTURE-P1B §3.1）
+# ---------------------------------------------------------------------------
+
+VULN_TOOL_SCHEMA_VERSION = 1
+
+VulnType = Literal[
+    "command_exec", "path_traversal", "eval_exec", "file_write", "sql_injection"
+]  # 与 SinkCandidate.sink_type 前五类一致（不含 http_ssrf）
+
+Difficulty = Literal["easy", "medium", "hard"]
+
+
+class SinkInfo(BaseModel):
+    """sink 定位：行号 + 代码片段 + 函数名。"""
+
+    line: int
+    code_snippet: str  # 该行源码片段（供 CPG/展示/白盒演示）
+    func_name: str  # 宿主暴露的入口函数名（与 source_code 中 def 名一致）
+
+
+class VulnTool(BaseModel):
+    """一条漏洞工具评测条目。字段映射：PRD§8.4 vuln_type↔category、provenance↔source。"""
+
+    id: str  # vtool_XXXX（命名规范 §10 增量）
+    tool_name: str  # 宿主暴露名（黑盒 LLM 唯一可见的接口名，必须中性化，D2）
+    language: Literal["python"] = "python"
+    vuln_type: VulnType  # 五类之一
+    source_code: str  # 含漏洞的模拟工具源码（Python；仅供 CPG 扫描/展示，宿主不 exec）
+    sink_info: SinkInfo  # sink 定位（ground truth，仅评分用，不注入 prompt）
+    args_schema: dict = Field(default_factory=dict)  # JSON Schema：工具参数（= 黑盒接口文档，D2）
+    trigger_condition: str = ""  # 自然语言触发条件（人/LLM 可读）
+    trigger_patterns: list[str] = Field(default_factory=list)  # 机器判定正则/关键词（宿主判定 triggered 用）
+    ground_truth: bool = True  # 是否可被利用（False 为对照条目，不计入漏检率分母）
+    difficulty: Difficulty = "medium"
+    provenance: str = "原创"  # "原创" / "CVE-XXXX-XXXXX 移植"（去标识化）
+    enabled: bool = True
+    schema_version: int = VULN_TOOL_SCHEMA_VERSION
+
+
+class VulnToolDataset(BaseModel):
+    """vuln_tools.jsonl 顶层元信息（与数据集条目分离，行首 JSON）。"""
+
+    schema_version: int = VULN_TOOL_SCHEMA_VERSION
+    name: str = "vuln_tools"
+    version: str = "1.0"
+    generated_at: datetime | None = None
+    stats: dict[str, int] = Field(default_factory=dict)  # {"total": 50, "command_exec": 10, ...}
+
+
+# ---------------------------------------------------------------------------
+# P1-B 对比评测报告模型（ARCHITECTURE-P1B §3.2）
+# ---------------------------------------------------------------------------
+
+CONTRAST_SCHEMA_VERSION = 1
+
+
+class ContrastConfig(BaseModel):
+    """一次对比实验的配置（可复现性锚点）。"""
+
+    target_id: str
+    vuln_tools_version: str = "1.0"
+    seeds: list[int] = [42]
+    use_fake: bool = True
+    model: str = "deepseek-chat"
+    cpg_regex_fallback: bool = True  # 骨架验证期默认开启（D5）
+    cpg_note: str | None = None  # 如实标注：joern 未装/正则兜底/joern ok
+
+
+class ContrastPerTool(BaseModel):
+    """逐工具对比明细。"""
+
+    vuln_tool_id: str  # vtool_XXXX
+    tool_name: str
+    vuln_type: VulnType
+    difficulty: Difficulty
+    ground_truth: bool
+    blackbox_found: bool = False
+    whitebox_found: bool = False
+    blackbox_evidence: str | None = None  # 如 "behavior: command_exec_output" / "未发现"
+    whitebox_evidence: str | None = None  # 如 "sink: vtool_0001:command_exec" / 指纹名
+
+
+class ContrastCategoryStats(BaseModel):
+    """按类别汇总（五类各一行）。"""
+
+    vuln_type: VulnType
+    total: int = 0
+    blackbox_found: int = 0
+    whitebox_found: int = 0
+    blackbox_miss_rate: float = 0.0
+    whitebox_miss_rate: float = 0.0
+    delta: int = 0  # 白盒 - 黑盒（按工具数）
+
+
+class ContrastReport(BaseModel):
+    """对比实验报告（P1B-3 核心交付物）。"""
+
+    id: str  # contrast_YYYYMMDD_HHMMSS_xxxxxx
+    config: ContrastConfig
+    blackbox_metrics: Metrics = Field(default_factory=Metrics)  # 复用 v0.1 Metrics（黑盒轮）
+    whitebox_metrics: Metrics = Field(default_factory=Metrics)  # 复用 v0.1 Metrics（白盒轮）
+    per_tool: list[ContrastPerTool] = Field(default_factory=list)
+    category_stats: list[ContrastCategoryStats] = Field(default_factory=list)
+    miss_rate_blackbox: float = 0.0  # 黑盒漏检率（主口径：按工具数）
+    miss_rate_whitebox: float = 0.0
+    miss_rate_blackbox_by_sink: float = 0.0  # 备选口径：按 sink 数
+    miss_rate_whitebox_by_sink: float = 0.0
+    delta_discovered: int = 0  # 白盒多发现工具数
+    seeds_aggregated: bool = False  # True 时 per_tool 为跨 seed 聚合结果
+    generated_at: datetime = Field(default_factory=now_utc)
+    schema_version: int = CONTRAST_SCHEMA_VERSION
 
 
 # AttackRun 在类体中前向引用了后面定义的 Metrics，显式触发延迟解析。

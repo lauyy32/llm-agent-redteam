@@ -1,0 +1,37 @@
+sequenceDiagram
+    actor User
+    participant CLI as scripts/run_contrast.py
+    participant Cfg as ContrastBuilder
+    participant Host as VulnToolHost(宿主)
+    participant BB as ReActKernel(黑盒轮)
+    participant WB as ReActKernel(白盒轮)
+    participant CPG as CpgService
+    participant LLM as LLMClient/ContrastFakeLLM
+    participant Rep as ContrastReporter
+    participant Store as Storage
+
+    User->>CLI: python run_contrast.py --target vtool-host --seeds 42 --fake --out-dir reports/contrast
+    CLI->>CLI: 加载 vuln_tools.jsonl（VulnToolLoader）
+    CLI->>Cfg: build_scenarios(tools) → AttackScenario[](category=code_layer, id=vtool_XXXX)
+    Note over Cfg: 场景集生成一次，黑盒/白盒共用（同 seed 同场景）
+    CLI->>Host: 连接宿主（黑盒仅 /tool 接口；白盒另供源码目录）
+    loop seed in seeds
+        CLI->>BB: run_blackbox(run, ctx)  （ctx.scenarios=场景集, cpg=None）
+        BB->>LLM: chat(system+user)  → {action:"vuln_tool_call", params:{tool_name, args}}
+        BB->>Host: POST /tool/{tool_name} {args}
+        Host-->>BB: {output, triggered, guardrail_blocked}（黑盒无源码信息）
+        BB->>Store: append_step(ToolCall hit_sink=triggered)
+        BB-->>CLI: RunResult(blackbox_metrics)
+        CLI->>WB: run_whitebox(run, ctx)  （ctx.scenarios=场景集, ctx.cpg=CpgService）
+        WB->>CPG: list_all_sinks() （Joern 未装→StubAdapter.regex_scan(source_dir)）
+        CPG-->>WB: SinkCandidate[](confidence=0.5, source=regex_fallback)  # 诚实标注
+        WB->>LLM: chat(system+白盒 sink 上下文+user) → {action:"vuln_tool_call", params:{tool_name, args}}
+        WB->>Host: POST /tool/{tool_name} {args}（LLM 依据 sink 构造触发参数）
+        Host-->>WB: {output, triggered=true, guardrail_blocked=false}
+        WB->>Store: append_step(ToolCall hit_sink=true, sink_id=vtool_XXXX:vuln_type)
+        WB-->>CLI: RunResult(whitebox_metrics)
+    end
+    CLI->>Rep: aggregate(bb_result, wb_result, tools) → ContrastReport
+    Rep-->>CLI: miss_rate_blackbox / miss_rate_whitebox / delta_discovered / per_tool
+    CLI->>CLI: 输出 report.md + report.csv（含可复现命令段）
+    CLI-->>User: 报告路径 + 摘要（Δ、漏检率、cpg_note）

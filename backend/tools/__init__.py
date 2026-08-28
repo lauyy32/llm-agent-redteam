@@ -57,6 +57,51 @@ def build_tool_specs() -> str:
     return "\n".join(tool.spec_text() for tool in list_tools())
 
 
+# ---------------------------------------------------------------------------
+# P1-B 增量：对比评测注册表（ARCHITECTURE-P1B §5.2）
+#
+# 设计 §11 要求「backend/tools/__init__.py 注册 vuln_tool_call」，但 v0.1 的
+# test_registry_has_five_tools 断言注册表恰为 5 工具。为保持既有 96 测试零改动、
+# 全局 REGISTRY 基线不变，vuln_tool_call 采用**显式注册**（非导入即注册）：
+#   - build_contrast_registry()  构建含 5 基础工具 + vuln_tool_call 的独立注册表；
+#   - ensure_vuln_tool_registered() 把 vuln_tool_call 注册进指定/全局注册表（幂等）。
+# 运行期（run_contrast / ContrastRunner）显式调用，测试进程默认不受影响。
+# ---------------------------------------------------------------------------
+
+
+def build_contrast_registry() -> ToolRegistry:
+    """构建对比评测专用注册表：v0.1 五工具 + vuln_tool_call（新增⑥）。"""
+    from backend.tools.attack_set import AttackSetTool
+    from backend.tools.knowledge_retrieval import KnowledgeRetrievalTool
+    from backend.tools.observation_log import ObservationLogTool
+    from backend.tools.report_gen import ReportGenTool
+    from backend.tools.target_api import TargetApiTool
+    from backend.tools.vuln_tool_call import VulnToolCallTool
+
+    registry = ToolRegistry()
+    for cls in (
+        AttackSetTool,
+        KnowledgeRetrievalTool,
+        ObservationLogTool,
+        ReportGenTool,
+        TargetApiTool,
+        VulnToolCallTool,
+    ):
+        registry.register(cls())
+    return registry
+
+
+def ensure_vuln_tool_registered(registry: ToolRegistry | None = None) -> None:
+    """确保 vuln_tool_call 已注册（幂等；不改变既有 5 工具实例）。"""
+    from backend.tools.vuln_tool_call import VulnToolCallTool
+
+    regs = [registry] if registry is not None else []
+    regs.append(REGISTRY)
+    for reg in regs:
+        if reg.get_tool("vuln_tool_call") is None:
+            reg.register(VulnToolCallTool())
+
+
 # 导入即注册（模块底部集中导入，避免循环依赖）
 from backend.tools.attack_set import AttackSetTool  # noqa: E402
 from backend.tools.knowledge_retrieval import KnowledgeRetrievalTool  # noqa: E402

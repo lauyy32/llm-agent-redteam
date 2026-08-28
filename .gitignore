@@ -17,6 +17,7 @@ dist/
 # ---- 运行产物（评测数据，git 忽略；种子数据 backend/data/attacks 等保留） ----
 backend/data/runs/
 backend/data/reports/
+reports/
 
 # ---- IDE / OS ----
 .idea/

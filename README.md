@@ -9,7 +9,7 @@
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.13-3776AB.svg" alt="Python 3.13"/></a>
     <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.115-009688.svg" alt="FastAPI"/></a>
     <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3.4-42b883.svg" alt="Vue 3"/></a>
-    <img src="https://img.shields.io/badge/Tests-96%20passed-4caf50.svg" alt="Tests: 96 passed"/>
+    <img src="https://img.shields.io/badge/Tests-132%20passed-4caf50.svg" alt="Tests: 132 passed"/>
     <img src="https://img.shields.io/badge/PRs-welcome-ff9800.svg" alt="PRs welcome"/>
   </p>
 </p>
@@ -39,6 +39,8 @@
 | 授权校验 | 发起评测前校验授权方与有效期；白盒缺源码授权自动回退黑盒 |
 | 离线可测 | FakeLLM 注入，无需 API 密钥即可端到端运行 |
 | 攻击场景数据集 | 60+ 条（prompt injection / jailbreak / 越权工具调用），附 OWASP / CVE 知识库 |
+| 漏洞工具评测集（vuln_tools） | 50+ 个含真实代码层漏洞的模拟工具（command_exec / path_traversal / eval_exec / file_write / sql_injection），宿主统一调用接口 |
+| 白盒 vs 黑盒对比评测 | 同批 vuln_tools 上自动跑两轮，输出黑盒漏检率实证报告（逐工具明细 + 五类汇总 + 可复现命令） |
 
 ## 架构
 
@@ -83,6 +85,19 @@ python run.py show --run run_20240828_143000_3f9a2c
 
 接入真实 LLM 时去掉 `--fake`，在 `.env` 或环境变量中配置（见[配置](#配置)）。
 
+### 白盒 vs 黑盒对比评测（P1-B）
+
+```bat
+:: 离线演示（ContrastFakeLLM + 内存宿主，无需 API/无需起 HTTP）
+python scripts\run_contrast.py --fake --seeds 42 --out-dir reports\contrast
+
+:: 输出 reports\contrast\report.md + report.csv + contrast_*.json
+:: 摘要示例：Δ=+45  blackbox_miss=1.0000  whitebox_miss=0.0000
+```
+
+> 说明：白盒轮默认走正则兜底桩模式（`--regex-fallback`，confidence=0.5）；报告 `cpg_note`
+> 如实标注「CPG 未配置…真实评测需安装 Joern」。数据集生成：`python scripts\gen_vuln_tools.py --generate`。
+
 ### 前端
 
 ```bat
@@ -126,15 +141,17 @@ llm-agent-redteam/
 │   ├── main.py              # 应用入口（health / CORS / 路由挂载）
 │   ├── config.py            # LLM_RT_* 配置加载
 │   ├── core/                # 决策内核 / 数据模型 / 存储 / LLM 客户端 / 授权
-│   ├── tools/               # 工具注册表 + 5 个内置工具
+│   ├── tools/               # 工具注册表 + 6 个内置工具（含 vuln_tool_call）
+│   ├── vulnhost/            # 漏洞工具宿主（VulnToolLoader / VulnToolHost）
+│   ├── compare/             # 白盒 vs 黑盒对比评测（builder / runner / FakeLLM / report）
 │   ├── cpg/                 # CPG 白盒分析（Joern 适配器 / sink 模式 / exploit 构造）
 │   ├── api/                 # targets / runs / reports 路由
 │   ├── scoring/             # ASR / 护栏通过率 / Bad Case
-│   └── data/                # 攻击场景 / 知识库 / 目标注册 / 运行产物
+│   └── data/                # 攻击场景 / vuln_tools 评测集 / 知识库 / 目标注册 / 运行产物
 ├── frontend/                # Vite + Vue3 + Element Plus 回放与报告前端
-├── scripts/                 # run_demo_target.py / gen_dataset.py
+├── scripts/                 # run_demo_target.py / gen_dataset.py / gen_vuln_tools.py / run_contrast.py
 ├── examples/demo_agent/     # 示例目标源码（白盒演示）
-├── tests/                   # pytest 单元与端到端测试（96 用例）
+├── tests/                   # pytest 单元与端到端测试（132 用例）
 ├── run.py                   # CLI 入口
 ├── requirements.txt
 └── docs/                    # PRD / ARCHITECTURE / 类图 / 时序图
@@ -145,6 +162,8 @@ llm-agent-redteam/
 - v0.2：Joern 真实建图与可达性分析接入
 - v0.3：多 seed 聚合、白盒 / 黑盒对比评测
 - v0.4：代码层漏洞评测集发布
+
+> P1-B 已交付：漏洞工具评测集（vuln_tools 50+ 条）、漏洞工具宿主目标形态、白盒 vs 黑盒对比评测与黑盒漏检率实证报告（`scripts/run_contrast.py`，离线 `--fake` 可复现）。
 
 扩展点：多 seed 聚合、白盒 / 黑盒对比评测、目标接入模板。
 
