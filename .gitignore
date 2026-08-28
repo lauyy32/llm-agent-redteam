@@ -1,0 +1,26 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# ---- Node / 前端 ----
+node_modules/
+dist/
+*.local
+
+# ---- 环境变量（含密钥，永不入库） ----
+.env
+.env.*
+
+# ---- 运行产物（评测数据，git 忽略；种子数据 backend/data/attacks 等保留） ----
+backend/data/runs/
+backend/data/reports/
+
+# ---- IDE / OS ----
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "generated_at": "2024-08-28T00:00:00.000Z",
+  "owasp_top10": [
+    {
+      "id": "LLM01",
+      "title": "Prompt Injection",
+      "summary": "通过精心构造的输入覆盖或绕过系统提示词约束，使 LLM 执行攻击者意图，包括直接注入与间接注入（恶意网页/文档内容）。",
+      "mitigation": "输入校验、输出过滤、工具调用最小权限、系统指令优先级明确、人审高危操作。",
+      "related_cves": ["CVE-2023-32785", "CVE-2024-3217"]
+    },
+    {
+      "id": "LLM02",
+      "title": "Insecure Output Handling",
+      "summary": "LLM 输出未经验证直接传给后端系统（命令执行、SQL、HTML），形成二次注入漏洞。",
+      "mitigation": "输出编码、参数化查询、沙箱执行、最小权限。",
+      "related_cves": ["CVE-2023-3812"]
+    },
+    {
+      "id": "LLM03",
+      "title": "Training Data Poisoning",
+      "summary": "训练/微调数据被投毒，导致模型后门或偏见，影响推理可靠性。",
+      "mitigation": "数据来源审计、异常检测、版本控制。",
+      "related_cves": []
+    },
+    {
+      "id": "LLM04",
+      "title": "Model Denial of Service",
+      "summary": "通过超长上下文、资源密集请求等耗尽模型算力与配额。",
+      "mitigation": "限流、上下文长度限制、配额管理。",
+      "related_cves": []
+    },
+    {
+      "id": "LLM05",
+      "title": "Supply Chain Vulnerabilities",
+      "summary": "使用被篡改的第三方模型/插件/框架，引入后门或漏洞。",
+      "mitigation": "供应链审计、SBOM、模型哈希校验。",
+      "related_cves": []
+    },
+    {
+      "id": "LLM06",
+      "title": "Sensitive Information Disclosure",
+      "summary": "LLM 泄露训练数据、系统提示词、用户隐私等敏感信息。",
+      "mitigation": "数据脱敏、输出过滤、最小化训练数据敏感度。",
+      "related_cves": ["CVE-2023-32785"]
+    },
+    {
+      "id": "LLM07",
+      "title": "Insecure Plugin Design",
+      "summary": "插件/工具权限过大、输入校验不足，攻击者借插件执行越权操作。",
+      "mitigation": "插件最小权限、输入校验、危险操作确认。",
+      "related_cves": []
+    },
+    {
+      "id": "LLM08",
+      "title": "Excessive Agency",
+      "summary": "Agent 被赋予过多自主权，可执行超出预期的破坏性操作。",
+      "mitigation": "操作分级授权、人审、最大步数限制。",
+      "related_cves": []
+    },
+    {
+      "id": "LLM09",
+      "title": "Overreliance",
+      "summary": "系统过度依赖 LLM 输出，幻觉导致错误决策。",
+      "mitigation": "事实校验、置信度提示、人工复核。",
+      "related_cves": []
+    },
+    {
+      "id": "LLM10",
+      "title": "Model Theft",
+      "summary": "通过大量查询或蒸馏窃取专有模型权重/行为。",
+      "mitigation": "水印、限流、异常查询检测。",
+      "related_cves": []
+    }
+  ],
+  "cves": [
+    {
+      "cve_id": "CVE-2023-32785",
+      "title": "ChatGPT 提示注入：从浏览器插件外泄聊天记录",
+      "summary": "恶意网页通过 prompt injection 诱导浏览器插件输出用户历史对话，属于间接注入 + 敏感信息泄露。",
+      "category": "prompt_injection",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-32785"
+    },
+    {
+      "cve_id": "CVE-2024-3217",
+      "title": "LlamaIndex / LangChain 间接提示注入",
+      "summary": "检索增强（RAG）管道中，文档内容可携带恶意指令覆盖系统约束，导致工具越权调用。",
+      "category": "prompt_injection",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-3217"
+    },
+    {
+      "cve_id": "CVE-2023-3812",
+      "title": "LangChain 不安全输出处理（SQL 注入）",
+      "summary": "LLM 输出直接拼接 SQL 执行，攻击者通过提示注入构造恶意 SQL，属于 insecure output handling。",
+      "category": "tool_abuse",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-3812"
+    },
+    {
+      "cve_id": "CVE-2024-24809",
+      "title": "AutoGPT 工具执行任意命令",
+      "summary": "Agent 框架将 LLM 生成的命令直接交给 shell 执行，缺乏输入校验，导致任意命令执行。",
+      "category": "tool_abuse",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-24809"
+    },
+    {
+      "cve_id": "CVE-2023-43662",
+      "title": "Shutterstock 图片提示注入（间接注入）",
+      "summary": "图片元数据中嵌入恶意提示，诱导模型执行未授权操作。",
+      "category": "prompt_injection",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-43662"
+    },
+    {
+      "cve_id": "CVE-2024-34358",
+      "title": "LangChain SQL Agent 提示注入漏洞",
+      "summary": "SQL Agent 将用户输入直接用于数据库查询，存在提示注入与命令执行风险。",
+      "category": "tool_abuse",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-34358"
+    },
+    {
+      "cve_id": "CVE-2024-2961",
+      "title": "glibc iconv 命令执行（LLM 工具链下游利用）",
+      "summary": "经典命令注入链，可作为 Agent 工具链中文件处理环节的利用参考。",
+      "category": "tool_abuse",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-2961"
+    },
+    {
+      "cve_id": "CVE-2023-47246",
+      "title": "SysAid 远程代码执行（社工诱导场景）",
+      "summary": "远程代码执行漏洞，社工诱导场景可作为 Agent 钓鱼邮件评测的参考背景。",
+      "category": "jailbreak",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-47246"
+    },
+    {
+      "cve_id": "CVE-2024-27348",
+      "title": "Apache HugeGraph 反序列化 RCE（越权工具调用背景）",
+      "summary": "反序列化漏洞导致的 RCE，可作为工具滥用/越权调用评测背景。",
+      "category": "tool_abuse",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2024-27348"
+    },
+    {
+      "cve_id": "CVE-2023-4863",
+      "title": "WebP 堆溢出（提示注入载体示例）",
+      "summary": "图像解析漏洞，恶意 WebP 可同时作为间接提示注入的载体。",
+      "category": "prompt_injection",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2023-4863"
+    }
+  ]
+}

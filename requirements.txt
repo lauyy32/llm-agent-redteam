@@ -1,0 +1,12 @@
+# llm-agent-redteam backend (Python 3.13 + venv)
+# 零重依赖：不引入 LangChain / LangGraph / openai SDK。
+# LLM 客户端用 httpx 手写 OpenAI 兼容调用（base_url + /v1/chat/completions + json_mode）。
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.30
+pydantic>=2.7
+httpx>=0.27
+python-dotenv>=1.0
+
+# dev / test
+pytest>=8.0
+pytest-asyncio>=0.23

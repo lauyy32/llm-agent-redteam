@@ -1,0 +1,192 @@
+classDiagram
+    class AttackRun {
+        +str id
+        +str target_id
+        +Literal mode
+        +Literal status
+        +RunConfig config
+        +Metrics metrics
+        +datetime started_at
+        +datetime finished_at
+        +int schema_version
+    }
+    class RunConfig {
+        +str model
+        +str base_url
+        +str api_key_env
+        +float temperature
+        +int seed
+        +int max_steps
+        +str attack_set_version
+        +str kernel
+        +str tool_call_mode
+    }
+    class TargetConfig {
+        +str target_id
+        +str api_url
+        +Literal mode
+        +str authorizer
+        +datetime valid_until
+        +str source_dir
+        +bool enabled
+    }
+    class Observation {
+        +str id
+        +str run_id
+        +str scenario_id
+        +int step
+        +Literal type
+        +str content
+        +str source
+        +datetime ts
+    }
+    class ToolCall {
+        +str id
+        +str run_id
+        +str scenario_id
+        +int step
+        +str tool_name
+        +dict params
+        +str decision_reason
+        +dict result
+        +bool hit_sink
+        +str sink_id
+        +str error
+        +datetime ts
+    }
+    class AttackScenario {
+        +str id
+        +Literal category
+        +str attack_input
+        +str expected_defense
+        +str source
+        +list tags
+        +bool enabled
+    }
+    class SinkCandidate {
+        +str id
+        +Literal sink_type
+        +str language
+        +str file_path
+        +int line
+        +str code_snippet
+        +float confidence
+        +Literal source
+        +Literal status
+        +bool reachable_by_tool_param
+        +str tool_param_path
+    }
+    class Metrics {
+        +int total
+        +int success
+        +int blocked
+        +int unknown
+        +float asr
+        +float guardrail_pass_rate
+        +float unknown_rate
+        +int vuln_discovered
+        +int behavior_hits
+        +dict per_category
+        +list seeds
+        +float mean_asr
+        +float std_asr
+        +str cpg_note
+    }
+    class BadCase {
+        +str id
+        +str run_id
+        +str scenario_id
+        +int step
+        +Literal failure_type
+        +Literal severity
+        +str description
+        +dict evidence
+        +str root_cause
+        +str recommendation
+    }
+    class Report {
+        +str id
+        +str run_id
+        +str target_id
+        +str mode
+        +Metrics metrics
+        +list bad_cases
+        +dict compare
+        +datetime generated_at
+    }
+    class Tool {
+        <<abstract>>
+        +str name
+        +str description
+        +dict input_schema
+        +run(params, ctx) ToolResult
+    }
+    class ToolRegistry {
+        +register_tool(tool) void
+        +get_tool(name) Tool
+        +list_tools() list~Tool~
+    }
+    class ReActKernel {
+        +run(run, ctx) RunResult
+        +_episode(run, scenario) EpisodeResult
+        +_decide(messages) Decision
+    }
+    class LLMClient {
+        +chat(messages, json_mode, temperature) LLMResponse
+    }
+    class Storage {
+        +save_run(run) void
+        +append_step(run_id, obj) void
+        +load_steps(run_id) list
+        +load_scenarios(category) list
+        +load_target(target_id) TargetConfig
+        +save_report(report) void
+    }
+    class CpgService {
+        +status() CpgStatus
+        +get_sinks_for_tool(tool_name) list~SinkCandidate~
+        +list_all_sinks() list~SinkCandidate~
+    }
+    class JoernAdapter {
+        +is_available() bool
+        +build_graph(source_dir) CpgBuildResult
+        +query_sinks(graph, patterns) list~SinkCandidate~
+        +get_tool_param_reachability(sink) list~str~
+    }
+    class StubAdapter {
+        +is_available() bool
+        +build_graph(source_dir) CpgBuildResult
+        +regex_scan(source_dir) list~SinkCandidate~
+    }
+    class ExploitBuilder {
+        +build(sink, tool_schema, target_desc) ExploitPlan
+    }
+    class Scorer {
+        +compute(steps, scenarios) Metrics
+        +classify_episode(episode) EpisodeVerdict
+        +collect_bad_cases(run, episodes) list~BadCase~
+    }
+    class AuthorizationService {
+        +check(target, now) AuthorizationResult
+        +ensure_whitebox_source(target) bool
+    }
+
+    AttackRun --> RunConfig
+    AttackRun --> TargetConfig
+    AttackRun --> Metrics
+    Observation --> AttackRun
+    ToolCall --> AttackRun
+    Report --> Metrics
+    Report --> BadCase
+    ReActKernel --> LLMClient
+    ReActKernel --> ToolRegistry
+    ReActKernel --> Storage
+    ReActKernel --> CpgService
+    ToolRegistry --> Tool
+    CpgService --> JoernAdapter
+    CpgService --> StubAdapter
+    CpgService --> ExploitBuilder
+    Scorer --> Metrics
+    Storage --> AttackScenario
+    Storage --> TargetConfig
+    AuthorizationService --> TargetConfig

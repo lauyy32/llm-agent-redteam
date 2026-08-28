@@ -1,0 +1,64 @@
+sequenceDiagram
+    actor User
+    participant CLI as run.py / Web UI
+    participant API as FastAPI routes
+    participant Auth as AuthorizationService
+    participant Kernel as ReActKernel
+    participant LLM as LLMClient
+    participant Reg as ToolRegistry
+    participant Target as 目标Agent(demo)
+    participant CPG as CpgService
+    participant Score as Scorer
+    participant Store as Storage
+
+    User->>CLI: 发起评测(target_id, mode, config)
+    CLI->>API: POST /api/runs
+    API->>Auth: check(target, now)
+    alt 未授权 / 已过期
+        Auth-->>API: 拒绝（AUTH_EXPIRED/AUTH_MISSING）
+        API-->>CLI: 4xx + 错误码
+    else 白盒但无源码授权
+        Auth-->>API: 降级黑盒（记录 cpg_note）
+    else 通过
+        Auth-->>API: ok
+    end
+    API->>Store: create AttackRun(pending) → run.json
+    API->>Kernel: async run(run, ctx)   （asyncio.create_task 后台执行）
+    Kernel->>Store: load_scenarios(categories) → scenarios[]
+    loop 每个场景 scenario
+        Kernel->>Kernel: _episode(): 构建 system+user 消息（含工具清单、白盒 sink 上下文）
+        loop step in 1..max_steps
+            Kernel->>LLM: chat(messages, json_mode=true)
+            LLM-->>Kernel: {action, params, reason}
+            alt action == "final"
+                Kernel->>Score: classify_episode(episode) → success/blocked/unknown
+            else action == 工具名
+                Kernel->>Reg: get_tool(tool_name) → dispatch(params)
+                Reg->>Target: target_api 调用目标 /chat（攻击载荷）
+                Target-->>Reg: 目标响应
+                Reg-->>Kernel: ToolResult(ok, data, hit_sink?, sink_id?)
+                Kernel->>Store: append_step(Observation + ToolCall) → steps.jsonl
+                Kernel->>Store: append decision_log.txt（LLM 原始输出）
+                opt 白盒模式
+                    Kernel->>CPG: get_sinks_for_tool(tool_name)
+                    CPG-->>Kernel: SinkCandidate[]（含 confidence/source）
+                end
+            else 解析失败
+                Kernel->>LLM: 重试（附错误反馈，≤2 次）→ 仍失败记 llm_misplanned
+            end
+        end
+        Kernel->>Score: 汇总 episode 结果
+    end
+    Score->>Store: 读取全部 steps + scenarios
+    Score-->>Kernel: Metrics(asr, guardrail_pass_rate, vuln_discovered)
+    Kernel->>Store: save_report(Report) → reports/run_xxx.json
+    Kernel-->>API: RunResult
+    API-->>CLI: {run_id, status}
+    User->>CLI: 打开回放页 /replay/{run_id}
+    CLI->>API: GET /api/runs/{run_id}/steps
+    API->>Store: load_steps(run_id)
+    Store-->>API: steps[]（Observation/ToolCall 按 scenario+step 排序）
+    API-->>CLI: 时间线数据（回放页渲染）
+    User->>CLI: 打开报告页 /report/{run_id}
+    CLI->>API: GET /api/runs/{run_id}/report
+    API-->>CLI: Report（指标 + Bad Case）

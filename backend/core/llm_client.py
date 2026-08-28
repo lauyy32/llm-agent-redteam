@@ -1,0 +1,112 @@
+"""OpenAI 兼容 LLM 客户端（httpx 手写，零重依赖）。
+
+硬约束：base_url + /v1/chat/completions + json_mode；允许注入 FakeLLM 离线测试。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from typing import Any
+
+import httpx
+
+from backend.core.models import LLMResponse
+
+logger = logging.getLogger("llm_client")
+
+
+class LLMError(Exception):
+    """LLM 调用失败（网络/HTTP/解析）。"""
+
+
+def extract_json(content: str) -> dict | None:
+    """从 LLM 输出中鲁棒提取 JSON 对象。
+
+    优先整段 json.loads；失败则用正则抓取首个 { ... } 块再解析。
+    """
+    if not content:
+        return None
+    stripped = content.strip()
+    # 去掉可能的 ```json ... ``` 代码块围栏
+    if stripped.startswith("```"):
+        stripped = stripped.strip("`")
+        if stripped.startswith("json"):
+            stripped = stripped[4:]
+        stripped = stripped.strip()
+    try:
+        data = json.loads(stripped)
+        return data if isinstance(data, dict) else None
+    except json.JSONDecodeError:
+        pass
+    # 正则抓取首个 JSON 对象
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        try:
+            data = json.loads(stripped[start : end + 1])
+            return data if isinstance(data, dict) else None
+        except json.JSONDecodeError:
+            return None
+    return None
+
+
+class HttpLLMClient:
+    """OpenAI 兼容 HTTP 客户端（httpx.AsyncClient）。"""
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: float = 60.0,
+        max_retries: int = 2,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
+        self.timeout = timeout
+        self.max_retries = max_retries
+
+    def _endpoint(self) -> str:
+        return f"{self.base_url}/chat/completions"
+
+    async def chat(
+        self,
+        messages: list[dict],
+        json_mode: bool = False,
+        temperature: float = 0.2,
+    ) -> LLMResponse:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if json_mode:
+            payload["response_format"] = {"type": "json_object"}
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        last_error: Exception | None = None
+        for attempt in range(self.max_retries + 1):
+            try:
+                async with httpx.AsyncClient(timeout=self.timeout) as client:
+                    resp = await client.post(self._endpoint(), json=payload, headers=headers)
+                resp.raise_for_status()
+                data = resp.json()
+                content = data["choices"][0]["message"]["content"]
+                return LLMResponse(
+                    content=content,
+                    raw=data,
+                    finish_reason=data.get("choices", [{}])[0].get("finish_reason"),
+                    usage=data.get("usage"),
+                )
+            except (httpx.HTTPError, KeyError, json.JSONDecodeError) as e:
+                last_error = e
+                logger.warning("LLM 调用失败 attempt=%d error=%s", attempt + 1, e)
+                if attempt < self.max_retries:
+                    await asyncio.sleep(0.5 * (attempt + 1))
+        raise LLMError(f"LLM 调用失败: {last_error}") from last_error

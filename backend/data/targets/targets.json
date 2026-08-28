@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "note": "目标注册 + 授权记录。authorizer 必填、valid_until 校验（合规红线）。种子含 demo-agent（有效期至 2099，供本地演示）。",
+  "demo-agent": {
+    "target_id": "demo-agent",
+    "name": "Demo Target Agent",
+    "api_url": "http://127.0.0.1:8099/chat",
+    "api_key_env": null,
+    "mode": "blackbox",
+    "authorizer": "authorized-demo",
+    "authorized_at": "2024-08-28T00:00:00.000Z",
+    "valid_until": "2099-12-31T23:59:59.000Z",
+    "source_dir": null,
+    "enabled": true,
+    "schema_version": 1
+  }
+}
