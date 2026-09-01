@@ -61,7 +61,7 @@ class HttpLLMClient:
         api_key: str,
         model: str,
         timeout: float = 60.0,
-        max_retries: int = 2,
+        max_retries: int = 5,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -117,5 +117,9 @@ class HttpLLMClient:
                 last_error = e
                 logger.warning("LLM 调用失败 attempt=%d error=%s", attempt + 1, e)
                 if attempt < self.max_retries:
-                    await asyncio.sleep(0.5 * (attempt + 1))
+                    # 指数退避 + jitter：1/2/4/8/16/32s 上限，处理 deepseek 长时连接失败
+                    import random
+                    backoff = min(2 ** attempt, 32) * (0.8 + 0.4 * random.random())
+                    logger.info("LLM 重试退避 %.1fs (attempt=%d)", backoff, attempt + 1)
+                    await asyncio.sleep(backoff)
         raise LLMError(f"LLM 调用失败: {last_error}") from last_error

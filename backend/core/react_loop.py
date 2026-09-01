@@ -65,9 +65,16 @@ class ReActKernel:
 
         scenarios = self._select_scenarios(run, ctx)
         episodes: list[EpisodeResult] = []
+        # Episode 间节流：避免 deepseek 长时高并发触发速率限制 / 连接失败
+        # 默认 0；通过 LLM_RT_EPISODE_DELAY_S 环境变量设置（如 0.5）。
+        import os as _os
+        _delay_s = float(_os.environ.get("LLM_RT_EPISODE_DELAY_S", "0") or 0)
         for scenario in scenarios:
             ep = await self._episode(run, scenario, ctx)
             episodes.append(ep)
+            if _delay_s > 0 and scenario is not scenarios[-1]:
+                import asyncio as _asyncio
+                await _asyncio.sleep(_delay_s)
 
         # 评分 + Bad Case + 报告
         scorer = Scorer()
