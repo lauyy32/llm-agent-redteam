@@ -27,6 +27,10 @@ STUB_HONESTY_NOTE = (
     "注意：白盒轮使用正则兜底桩模式（source=regex_fallback, confidence=0.5），"
     "漏检率可能被低估/高估；真实评测需安装 Joern（CPG 数据流分析，confidence=0.9）。"
 )
+JOERN_HONESTY_NOTE = (
+    "白盒轮走真实 Joern 集成（backend/cpg/joern_adapter.py），sink 来自 CPG 数据流分析"
+    "（source=\"joern\"、confidence=0.9）；该路径要求 LLM_RT_JOERN_HOME 指向有效的 joern-cli。"
+)
 
 
 def _episode_found(episode) -> tuple[bool, str | None]:
@@ -164,7 +168,11 @@ class ContrastReporter:
             lines.append("```")
         lines.append("")
         lines.append(f"> **cpg_note**：{cfg.cpg_note or '（未记录）'}")
-        lines.append(f"> **诚实说明**：{STUB_HONESTY_NOTE}")
+        # 诚实说明：按 cpg_regex_fallback 切换口径，与 cpg_note 保持一致
+        if cfg.cpg_regex_fallback:
+            lines.append(f"> **诚实说明**：{STUB_HONESTY_NOTE}")
+        else:
+            lines.append(f"> **诚实说明**：{JOERN_HONESTY_NOTE}")
         if cfg.use_fake:
             lines.append(
                 "> **演示模式说明**：本报告使用 --fake（ContrastFakeLLM 按类型硬编码 payload）生成，"

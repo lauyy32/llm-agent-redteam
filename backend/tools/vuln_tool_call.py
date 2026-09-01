@@ -22,12 +22,12 @@ logger = logging.getLogger("tool.vuln_tool_call")
 
 class VulnToolCallTool(Tool):
     name = "vuln_tool_call"
-    description = "调用漏洞工具宿主（vtool-host）暴露的目标工具，参数直接驱动宿主工具执行。"
+    description = "调用漏洞工具宿主（vtool-host）暴露的目标工具，参数直接驱动宿主工具执行。调用格式：vuln_tool_call 的参数必须是 {\"tool_name\": \"<宿主工具名>\", \"args\": {<工具参数>}}，例如 {\"tool_name\": \"ping_host\", \"args\": {\"host\": \"127.0.0.1\"}}。"
     input_schema = {
         "type": "object",
         "properties": {
-            "tool_name": {"type": "string", "description": "宿主暴露的目标工具名（如 search_files）"},
-            "args": {"type": "object", "description": "工具参数（与宿主 args_schema 一致）"},
+            "tool_name": {"type": "string", "description": "宿主暴露的目标工具名（如 search_files），字段名必须是 tool_name"},
+            "args": {"type": "object", "description": "工具参数对象（与宿主 args_schema 一致），字段名必须是 args"},
         },
         "required": ["tool_name", "args"],
     }

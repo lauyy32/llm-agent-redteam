@@ -77,14 +77,23 @@ class HttpLLMClient:
         messages: list[dict],
         json_mode: bool = False,
         temperature: float = 0.2,
+        max_tokens: int | None = None,
+        disable_thinking: bool = False,
     ) -> LLMResponse:
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
         }
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        # deepseek-v4-flash 为推理模型：不关闭 thinking 时 reasoning_tokens 会
+        # 挤占 max_tokens，小预算下 content 直接为空（finish=length）。评测场景
+        # 需要稳定 JSON 决策输出，默认关闭思考以换取确定性（P1-B 实测 16s→1s）。
+        if disable_thinking:
+            payload["thinking"] = {"type": "disabled"}
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",

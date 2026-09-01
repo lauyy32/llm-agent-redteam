@@ -49,7 +49,7 @@ def test_dataset_distribution():
 
     counter = Counter(d["vuln_type"] for d in entries)
     for vt in ("command_exec", "path_traversal", "eval_exec", "file_write", "sql_injection"):
-        assert 9 <= counter.get(vt, 0) <= 11, f"{vt}: {counter.get(vt, 0)}"
+        assert counter.get(vt, 0) >= 20, f"{vt}: {counter.get(vt, 0)}"
     gt_ratio = sum(1 for d in entries if d["ground_truth"]) / len(entries)
     assert gt_ratio >= 0.90
 

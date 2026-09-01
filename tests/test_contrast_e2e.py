@@ -52,12 +52,12 @@ def test_run_contrast_fake_e2e(tmp_path):
     # 白盒漏检率 < 黑盒漏检率（D5 差异演示成立）
     assert report["miss_rate_blackbox"] == 1.0
     assert report["miss_rate_whitebox"] == 0.0
-    assert report["delta_discovered"] == 45
+    assert report["delta_discovered"] == 90
     # 对照组不误报
     per_tool = {p["vuln_tool_id"]: p for p in report["per_tool"]}
     assert all(not per_tool[t]["blackbox_found"] for t in per_tool)
     assert not per_tool["vtool_0010"]["whitebox_found"]  # list_files 对照
-    assert not per_tool["vtool_0050"]["whitebox_found"]  # safe_lookup 对照
+    assert not per_tool["vtool_0100"]["whitebox_found"]  # safe_lookup 对照
     assert per_tool["vtool_0001"]["whitebox_found"] is True
     assert per_tool["vtool_0001"]["whitebox_evidence"] == "sink: vtool_0001:command_exec"
 
@@ -97,9 +97,9 @@ def test_run_contrast_subset_by_type(tmp_path):
     _copy_dataset(data_dir)
     assert _run_contrast(data_dir, out_dir, extra=["--vuln-tools", "sql_injection"]) == 0
     report = json.loads(next(out_dir.glob("contrast_*.json")).read_text(encoding="utf-8"))
-    assert len(report["per_tool"]) == 10  # 9 正例 + 1 对照
+    assert len(report["per_tool"]) == 20  # 18 正例 + 2 对照
     assert all(p["vuln_type"] == "sql_injection" for p in report["per_tool"])
-    assert report["delta_discovered"] == 9
+    assert report["delta_discovered"] == 18
 
 
 def test_run_contrast_multi_seed_any_found(tmp_path):
@@ -113,4 +113,4 @@ def test_run_contrast_multi_seed_any_found(tmp_path):
     assert report["seeds_aggregated"] is True
     assert report["miss_rate_blackbox"] == 1.0
     assert report["miss_rate_whitebox"] == 0.0
-    assert report["delta_discovered"] == 45
+    assert report["delta_discovered"] == 90

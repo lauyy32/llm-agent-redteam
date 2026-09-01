@@ -19,14 +19,20 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
+import os
 import sys
 from datetime import timedelta
 from pathlib import Path
+
+from dotenv import load_dotenv
 
 # 允许直接运行（项目根在 sys.path）
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# 早期加载 .env：argparse 默认值（_resolve_regex_fallback）需要 env；Settings.__init__ 内部也会再 load 一遍，幂等。
+load_dotenv(ROOT / ".env")
 
 from backend.compare.contrast_builder import ContrastBuilder  # noqa: E402
 from backend.compare.contrast_fake_llm import ContrastFakeLLM  # noqa: E402
@@ -80,6 +86,17 @@ def _select_tools(tools: list, selection: str) -> list:
     if not parts:
         return tools
     return [t for t in tools if t.tool_name in parts or t.vuln_type in parts]
+
+
+def _resolve_regex_fallback() -> bool:
+    """从 env 读 LLM_RT_CPG_REGEX_FALLBACK：0/false/no/off → False；其他 → True（兼容旧行为）。
+
+    论文实验应在 .env 显式设 LLM_RT_CPG_REGEX_FALLBACK=0 走真实 Joern，避免与 cpg_note 自相矛盾。
+    """
+    raw = os.environ.get("LLM_RT_CPG_REGEX_FALLBACK", "").strip().lower()
+    if raw in ("0", "false", "no", "off"):
+        return False
+    return True
 
 
 def _build_cpg(storage: Storage, regex_fallback: bool) -> tuple[object | None, str | None]:
@@ -195,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seeds", nargs="+", type=int, default=[42], help="seed 列表（默认 42）")
     parser.add_argument("--fake", action="store_true", help="离线 ContrastFakeLLM + 内存宿主")
     parser.add_argument("--model", default="deepseek-chat")
-    parser.add_argument("--regex-fallback", dest="regex_fallback", action="store_true", default=True, help="白盒桩模式正则兜底（默认开启）")
+    parser.add_argument("--regex-fallback", dest="regex_fallback", action="store_true", default=_resolve_regex_fallback(), help="白盒桩模式正则兜底（默认从 env LLM_RT_CPG_REGEX_FALLBACK 解析；未设 → True 兼容旧行为）")
     parser.add_argument("--no-regex-fallback", dest="regex_fallback", action="store_false", help="关闭正则兜底")
     parser.add_argument("--out-dir", default="reports/contrast", help="输出目录（默认 reports/contrast）")
     parser.add_argument("--max-steps", type=int, default=20, help="单 episode 最大步数（默认 20）")

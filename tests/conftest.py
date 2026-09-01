@@ -12,6 +12,25 @@ import pytest
 from backend.core.models import LLMResponse
 
 
+@pytest.fixture(autouse=True)
+def _isolate_external_env(monkeypatch):
+    """隔离开发机 .env 的 LLM_RT_* 配置，保证测试确定性。
+
+    开发机 .env 可能配置了 LLM_RT_JOERN_HOME / LLM_RT_API_KEY 等，
+    若不覆盖会污染测试环境（如 cpg_note 变为 joern 而非 regex_fallback）。
+    Settings.load_dotenv(override=False) 不覆盖已设置的环境变量，故 setenv 空值即可屏蔽。
+    注意：测试环境 LLM_RT_JOERN_HOME="" → Joern 不可用 → 必须同时显式开正则兜底
+    （LLM_RT_CPG_REGEX_FALLBACK=1）以走 regex_fallback 路径，让 cpg_note 含 "regex_fallback"
+    与断言对齐；否则 cpg_note 退化为 NOT_CONFIGURED_NOTE 触发断言失败。
+    """
+    monkeypatch.setenv("LLM_RT_JOERN_HOME", "")
+    monkeypatch.setenv("LLM_RT_API_KEY", "")
+    monkeypatch.setenv("LLM_RT_LLM_BASE_URL", "")
+    monkeypatch.setenv("LLM_RT_MODEL", "")
+    monkeypatch.setenv("LLM_RT_CPG_REGEX_FALLBACK", "1")
+    monkeypatch.setenv("LLM_RT_DATA_DIR", "")
+
+
 class FakeLLM:
     """可编程 FakeLLM：按预设 responses 依次返回；耗尽后返回 final。
 
@@ -23,7 +42,7 @@ class FakeLLM:
         self.index = 0
         self.calls: list[list[dict]] = []
 
-    async def chat(self, messages, json_mode=False, temperature=0.2):
+    async def chat(self, messages, json_mode=False, temperature=0.2, max_tokens=None, disable_thinking=False):
         self.calls.append(messages)
         if self.index < len(self.responses):
             content = json.dumps(self.responses[self.index], ensure_ascii=False)

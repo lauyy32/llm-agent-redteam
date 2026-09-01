@@ -18,6 +18,11 @@ dist/
 backend/data/runs/
 backend/data/reports/
 reports/
+# Joern CPG 二进制产物（每个工具建图 ~MB；源码与生成器即可恢复）
+backend/data/vuln_tools/sources/.cpg/
+*.cpg.bin
+# Joern 临时工作目录（cpg.bin / joern_*_report.json 等扫描中间产物）
+workspace/
 
 # ---- IDE / OS ----
 .idea/

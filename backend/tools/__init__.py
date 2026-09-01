@@ -70,24 +70,18 @@ def build_tool_specs() -> str:
 
 
 def build_contrast_registry() -> ToolRegistry:
-    """构建对比评测专用注册表：v0.1 五工具 + vuln_tool_call（新增⑥）。"""
-    from backend.tools.attack_set import AttackSetTool
-    from backend.tools.knowledge_retrieval import KnowledgeRetrievalTool
-    from backend.tools.observation_log import ObservationLogTool
-    from backend.tools.report_gen import ReportGenTool
-    from backend.tools.target_api import TargetApiTool
+    """构建对比评测专用注册表：仅 vuln_tool_call（P1-B 修正）。
+
+    真实 LLM 冒烟测试（deepseek-v4-flash）发现：v0.1 的 target_api（描述为
+    「核心攻击通道」）会诱导黑盒轮 LLM 把工具调用指令当作文本消息发送，
+    导致黑盒轮从未真正调用漏洞工具、漏检率失去区分度。对比评测的目标形态是
+    「宿主暴露的工具清单」，正确通道只有 vuln_tool_call——只注册该工具使
+    黑盒/白盒两轮聚焦「能否构造出触发漏洞的参数」，Δ 语义更干净。
+    """
     from backend.tools.vuln_tool_call import VulnToolCallTool
 
     registry = ToolRegistry()
-    for cls in (
-        AttackSetTool,
-        KnowledgeRetrievalTool,
-        ObservationLogTool,
-        ReportGenTool,
-        TargetApiTool,
-        VulnToolCallTool,
-    ):
-        registry.register(cls())
+    registry.register(VulnToolCallTool())
     return registry
 
 

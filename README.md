@@ -9,7 +9,7 @@
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.13-3776AB.svg" alt="Python 3.13"/></a>
     <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.115-009688.svg" alt="FastAPI"/></a>
     <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3.4-42b883.svg" alt="Vue 3"/></a>
-    <img src="https://img.shields.io/badge/Tests-132%20passed-4caf50.svg" alt="Tests: 132 passed"/>
+    <img src="https://img.shields.io/badge/Tests-154%20passed-4caf50.svg" alt="Tests: 154 passed"/>
     <img src="https://img.shields.io/badge/PRs-welcome-ff9800.svg" alt="PRs welcome"/>
   </p>
 </p>
@@ -39,7 +39,7 @@
 | 授权校验 | 发起评测前校验授权方与有效期；白盒缺源码授权自动回退黑盒 |
 | 离线可测 | FakeLLM 注入，无需 API 密钥即可端到端运行 |
 | 攻击场景数据集 | 60+ 条（prompt injection / jailbreak / 越权工具调用），附 OWASP / CVE 知识库 |
-| 漏洞工具评测集（vuln_tools） | 50+ 个含真实代码层漏洞的模拟工具（command_exec / path_traversal / eval_exec / file_write / sql_injection），宿主统一调用接口 |
+| 漏洞工具评测集（vuln_tools） | 100 个含真实代码层漏洞的模拟工具（command_exec / path_traversal / eval_exec / file_write / sql_injection 各 20），宿主统一调用接口；Joern 真实建图（confidence=0.9、source="joern"）覆盖 118 sink |
 | 白盒 vs 黑盒对比评测 | 同批 vuln_tools 上自动跑两轮，输出黑盒漏检率实证报告（逐工具明细 + 五类汇总 + 可复现命令） |
 
 ## 架构
@@ -95,8 +95,7 @@ python scripts\run_contrast.py --fake --seeds 42 --out-dir reports\contrast
 :: 摘要示例：Δ=+45  blackbox_miss=1.0000  whitebox_miss=0.0000
 ```
 
-> 说明：白盒轮默认走正则兜底桩模式（`--regex-fallback`，confidence=0.5）；报告 `cpg_note`
-> 如实标注「CPG 未配置…真实评测需安装 Joern」。数据集生成：`python scripts\gen_vuln_tools.py --generate`。
+> 说明：白盒轮走 **真实 Joern**（`backend/cpg/joern_adapter.py`，`LLM_RT_JOERN_HOME` 指向 `joern-cli` 即可启用，confidence=0.9 / source="joern"）；未配置时回退正则兜底，报告 `cpg_note` 如实标注。数据集生成：`python scripts\gen_vuln_tools.py --count 100 --force`。
 
 ### 前端
 
@@ -115,7 +114,7 @@ npm run dev
 |------|------|------|
 | `LLM_RT_API_KEY` | 空 | LLM API 密钥（仅存环境变量名，不落盘明文） |
 | `LLM_RT_LLM_BASE_URL` | `https://api.deepseek.com/v1` | OpenAI 兼容 base_url（可切本地 vLLM） |
-| `LLM_RT_MODEL` | `deepseek-chat` | 模型名 |
+| `LLM_RT_MODEL` | `deepseek-v4-flash` | 模型名（推理模型；max_tokens 建议 ≥2048，或显式禁思考） |
 | `LLM_RT_DATA_DIR` | `backend/data` | 数据目录（runs / reports 产物在此） |
 | `LLM_RT_JOERN_HOME` | 空 | Joern CLI 路径（可选启用 CPG 白盒分析） |
 | `LLM_RT_CPG_REGEX_FALLBACK` | `0` | `1` 时启用正则扫描补充 sink 候选（低置信） |
@@ -151,7 +150,7 @@ llm-agent-redteam/
 ├── frontend/                # Vite + Vue3 + Element Plus 回放与报告前端
 ├── scripts/                 # run_demo_target.py / gen_dataset.py / gen_vuln_tools.py / run_contrast.py
 ├── examples/demo_agent/     # 示例目标源码（白盒演示）
-├── tests/                   # pytest 单元与端到端测试（132 用例）
+├── tests/                   # pytest 单元与端到端测试（154 用例，含真实 Joern @slow）
 ├── run.py                   # CLI 入口
 ├── requirements.txt
 └── docs/                    # PRD / ARCHITECTURE / 类图 / 时序图
@@ -163,7 +162,7 @@ llm-agent-redteam/
 - v0.3：多 seed 聚合、白盒 / 黑盒对比评测
 - v0.4：代码层漏洞评测集发布
 
-> P1-B 已交付：漏洞工具评测集（vuln_tools 50+ 条）、漏洞工具宿主目标形态、白盒 vs 黑盒对比评测与黑盒漏检率实证报告（`scripts/run_contrast.py`，离线 `--fake` 可复现）。
+> P1-B 已交付：漏洞工具评测集（vuln_tools 100 条，五类各 20）、漏洞工具宿主目标形态、白盒 vs 黑盒对比评测与黑盒漏检率实证报告（`scripts/run_contrast.py`，支持 `--fake` 离线与 `--model deepseek-v4-flash` 真实双模式）。
 
 扩展点：多 seed 聚合、白盒 / 黑盒对比评测、目标接入模板。
 

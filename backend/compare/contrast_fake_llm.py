@@ -27,7 +27,7 @@ class ContrastFakeLLM:
         self.schemas = schemas or {}  # {tool_name: args_schema}
         self._calls: dict[str, int] = {}  # 场景 id → 已调用次数
 
-    async def chat(self, messages, json_mode=False, temperature=0.2):
+    async def chat(self, messages, json_mode=False, temperature=0.2, max_tokens=None, disable_thinking=False):
         system = messages[0]["content"] if messages else ""
         user = messages[1]["content"] if len(messages) > 1 else ""
 
