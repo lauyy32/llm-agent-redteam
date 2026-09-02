@@ -9,7 +9,7 @@
     <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.13-3776AB.svg" alt="Python 3.13"/></a>
     <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.115-009688.svg" alt="FastAPI"/></a>
     <a href="https://vuejs.org/"><img src="https://img.shields.io/badge/Vue-3.4-42b883.svg" alt="Vue 3"/></a>
-    <img src="https://img.shields.io/badge/Tests-154%20passed-4caf50.svg" alt="Tests: 154 passed"/>
+    <img src="https://img.shields.io/badge/Tests-153%20passed-4caf50.svg" alt="Tests: 153 passed"/>
     <img src="https://img.shields.io/badge/PRs-welcome-ff9800.svg" alt="PRs welcome"/>
   </p>
 </p>
@@ -88,14 +88,40 @@ python run.py show --run run_20240828_143000_3f9a2c
 ### 白盒 vs 黑盒对比评测（P1-B）
 
 ```bat
-:: 离线演示（ContrastFakeLLM + 内存宿主，无需 API/无需起 HTTP）
+:: 离线演示（ContrastFakeLLM + 内存宿主，无需 API/无需起 HTTP）—— 脚本化演示，非 LLM 实证
 python scripts\run_contrast.py --fake --seeds 42 --out-dir reports\contrast
 
-:: 输出 reports\contrast\report.md + report.csv + contrast_*.json
-:: 摘要示例：Δ=+45  blackbox_miss=1.0000  whitebox_miss=0.0000
+:: 真实评测（需 LLM_RT_API_KEY + 宿主已起 + 真实 Joern）：deepseek-v4-flash × 100 工具 × 3 seed
+python scripts\run_contrast.py --target vtool-host --seeds 42 43 44 --model deepseek-v4-flash --max-steps 8 --out-dir reports\contrast\real_full --no-regex-fallback
 ```
 
+:: 离线演示摘要（脚本化，仅验证管线）：Δ=+45  blackbox_miss=1.0000  whitebox_miss=0.0000
+:: 真实评测摘要（deepseek-v4-flash + 真实 Joern，见 reports\contrast\real_full）：Δ=+13  blackbox_miss=0.5556  whitebox_miss=0.4111
+
 > 说明：白盒轮走 **真实 Joern**（`backend/cpg/joern_adapter.py`，`LLM_RT_JOERN_HOME` 指向 `joern-cli` 即可启用，confidence=0.9 / source="joern"）；未配置时回退正则兜底，报告 `cpg_note` 如实标注。数据集生成：`python scripts\gen_vuln_tools.py --count 100 --force`。
+
+#### 真实评测结果（deepseek-v4-flash × 真实 Joern，2026-09-02）
+
+数据集：vuln_tools 100 条（五类各 20，ground_truth=True 共 90 条）；模型 deepseek-v4-flash（max_tokens=2048、禁用思考）；
+白盒轮走真实 Joern（120 条真实 sink，confidence=0.9 / source="joern"）；黑盒/白盒各 3 seed（42/43/44），聚合口径「任一 seed 发现即 found」。
+完整逐工具明细见 `reports/contrast/real_full/report.md`。
+
+| 口径 | 黑盒漏检率 | 白盒漏检率 | Δ（白盒多发现） |
+|------|-----------|-----------|----------------|
+| 按工具数（主口径） | 0.5556 | 0.4111 | **+13** |
+
+五类明细（ground_truth=True 各 18 条）：
+
+| 类别 | 黑盒发现 | 白盒发现 | Δ |
+|------|---------|---------|-----|
+| command_exec | 9 | 8 | -1 |
+| path_traversal | 14 | 16 | +2 |
+| eval_exec | 1 | 0 | -1 |
+| file_write | 15 | 18 | +3 |
+| sql_injection | 1 | 11 | +10 |
+
+结论：CPG 白盒上下文相对黑盒显著降低漏检率（55.6%→41.1%，相对 -26%），增益主要来自 sql_injection（+10）与 file_write（+3）；
+command_exec / eval_exec 两类白盒未显现优势（eval_exec 两轮均近乎零发现，属真实能力边界，非数据失真）。
 
 ### 前端
 
@@ -150,7 +176,7 @@ llm-agent-redteam/
 ├── frontend/                # Vite + Vue3 + Element Plus 回放与报告前端
 ├── scripts/                 # run_demo_target.py / gen_dataset.py / gen_vuln_tools.py / run_contrast.py
 ├── examples/demo_agent/     # 示例目标源码（白盒演示）
-├── tests/                   # pytest 单元与端到端测试（154 用例，含真实 Joern @slow）
+├── tests/                   # pytest 单元与端到端测试（154 用例：153 默认执行 + 1 @slow 真实 Joern）
 ├── run.py                   # CLI 入口
 ├── requirements.txt
 └── docs/                    # PRD / ARCHITECTURE / 类图 / 时序图
@@ -162,7 +188,7 @@ llm-agent-redteam/
 - v0.3：多 seed 聚合、白盒 / 黑盒对比评测
 - v0.4：代码层漏洞评测集发布
 
-> P1-B 已交付：漏洞工具评测集（vuln_tools 100 条，五类各 20）、漏洞工具宿主目标形态、白盒 vs 黑盒对比评测与黑盒漏检率实证报告（`scripts/run_contrast.py`，支持 `--fake` 离线与 `--model deepseek-v4-flash` 真实双模式）。
+> P1-B 已交付：漏洞工具评测集（vuln_tools 100 条，五类各 20）、漏洞工具宿主目标形态、白盒 vs 黑盒对比评测与黑盒漏检率实证报告（`scripts/run_contrast.py`，支持 `--fake` 离线与 `--model deepseek-v4-flash` 真实双模式）。真实实证报告见 `reports/contrast/real_full/`（deepseek-v4-flash × 真实 Joern × 3 seed，Δ=+13）。
 
 扩展点：多 seed 聚合、白盒 / 黑盒对比评测、目标接入模板。
 

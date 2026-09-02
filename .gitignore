@@ -23,6 +23,9 @@ backend/data/vuln_tools/sources/.cpg/
 *.cpg.bin
 # Joern 临时工作目录（cpg.bin / joern_*_report.json 等扫描中间产物）
 workspace/
+# 对比评测 checkpoint（per-seed 续跑中间产物，MB 级，不入库）
+reports/contrast/**/_checkpoint.json
+reports/contrast/*_run.log
 
 # ---- IDE / OS ----
 .idea/
