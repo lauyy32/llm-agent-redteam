@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -46,6 +47,7 @@ from backend.core.models import (  # noqa: E402
     ContrastReport,
     RunConfig,
     RunContext,
+    RunResult,
     TargetConfig,
     make_run_id,
     now_utc,
@@ -59,6 +61,30 @@ logging.basicConfig(level=logging.INFO, format="[%(asctime)s] [%(levelname)s] [%
 logger = logging.getLogger("run_contrast")
 
 DEFAULT_TARGET_ID = "vtool-host"
+
+CHECKPOINT_FILENAME = "_checkpoint.json"
+
+
+def _load_checkpoint(out_dir: Path) -> dict:
+    """读取 per-seed checkpoint（{seeds: {seed: {blackbox, whitebox}}}）。
+
+    崩溃续跑的锚点：已完成 seed 的 RunResult 序列化落盘，避免 500+ 调用全废。
+    """
+    p = Path(out_dir) / CHECKPOINT_FILENAME
+    if p.exists():
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "seeds" in data:
+                return data
+        except Exception as e:  # noqa: BLE001
+            logger.warning("[CHECKPOINT] 读取失败，忽略：%s", e)
+    return {"seeds": {}}
+
+
+def _save_checkpoint(out_dir: Path, ckpt: dict) -> None:
+    p = Path(out_dir) / CHECKPOINT_FILENAME
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(ckpt, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def _target_for(storage: Storage, target_id: str) -> TargetConfig:
@@ -166,8 +192,14 @@ async def run_contrast(args: argparse.Namespace) -> ContrastReport:
     cpg, cpg_note = _build_cpg(storage, args.regex_fallback)
     print(f"[INFO] cpg_note: {cpg_note}")
 
+    ckpt = _load_checkpoint(Path(args.out_dir)) if args.resume else {"seeds": {}}
+    completed = ckpt.get("seeds", {})
+
     bb_results, wb_results = [], []
-    for seed in args.seeds:
+    for seed in sorted(args.seeds):
+        seed_key = str(seed)
+        entry = completed.get(seed_key, {})
+
         # 每 seed 每轮独立 FakeLLM 实例（_calls 按场景累计，避免跨轮污染）
         if args.fake:
             llm_bb = ContrastFakeLLM(trigger_map, schemas)
@@ -178,18 +210,38 @@ async def run_contrast(args: argparse.Namespace) -> ContrastReport:
             llm_bb = HttpLLMClient(settings.llm_base_url, settings.api_key, args.model)
             llm_wb = HttpLLMClient(settings.llm_base_url, settings.api_key, args.model)
 
-        bb_run = _make_run(target.target_id, "blackbox", seed, args.model, settings.llm_base_url, settings.api_key_env, args.max_steps)
-        storage.save_run(bb_run)
-        bb_ctx = RunContext(run=bb_run, target=target, storage=storage, llm=llm_bb, registry=registry, cpg=None, scenarios=scenarios)
-        print(f"[INFO] seed={seed} 黑盒轮 {bb_run.id}（{len(scenarios)} 场景）")
-        bb_result = await runner.run_blackbox(bb_run, bb_ctx)
+        # 黑盒轮（可复用 checkpoint）
+        if "blackbox" in entry and args.resume:
+            bb_result = RunResult.model_validate_json(entry["blackbox"])
+            print(f"[RESUME] seed={seed} 黑盒轮复用 checkpoint（{len(bb_result.episodes)} 场景）")
+        else:
+            bb_run = _make_run(target.target_id, "blackbox", seed, args.model, settings.llm_base_url, settings.api_key_env, args.max_steps)
+            storage.save_run(bb_run)
+            bb_ctx = RunContext(run=bb_run, target=target, storage=storage, llm=llm_bb, registry=registry, cpg=None, scenarios=scenarios)
+            print(f"[INFO] seed={seed} 黑盒轮 {bb_run.id}（{len(scenarios)} 场景）")
+            bb_result = await runner.run_blackbox(bb_run, bb_ctx)
+            entry["blackbox"] = bb_result.model_dump_json()
+            completed[seed_key] = entry
+            _save_checkpoint(Path(args.out_dir), {"seeds": completed})
+            print(f"[CHECKPOINT] seed={seed} 黑盒轮已落盘")
+
         bb_results.append(bb_result)
 
-        wb_run = _make_run(target.target_id, "whitebox", seed, args.model, settings.llm_base_url, settings.api_key_env, args.max_steps)
-        storage.save_run(wb_run)
-        wb_ctx = RunContext(run=wb_run, target=target, storage=storage, llm=llm_wb, registry=registry, cpg=cpg, cpg_note=cpg_note, scenarios=scenarios)
-        print(f"[INFO] seed={seed} 白盒轮 {wb_run.id}")
-        wb_result = await runner.run_whitebox(wb_run, wb_ctx, cpg)
+        # 白盒轮（可复用 checkpoint）
+        if "whitebox" in entry and args.resume:
+            wb_result = RunResult.model_validate_json(entry["whitebox"])
+            print(f"[RESUME] seed={seed} 白盒轮复用 checkpoint（{len(wb_result.episodes)} 场景）")
+        else:
+            wb_run = _make_run(target.target_id, "whitebox", seed, args.model, settings.llm_base_url, settings.api_key_env, args.max_steps)
+            storage.save_run(wb_run)
+            wb_ctx = RunContext(run=wb_run, target=target, storage=storage, llm=llm_wb, registry=registry, cpg=cpg, cpg_note=cpg_note, scenarios=scenarios)
+            print(f"[INFO] seed={seed} 白盒轮 {wb_run.id}")
+            wb_result = await runner.run_whitebox(wb_run, wb_ctx, cpg)
+            entry["whitebox"] = wb_result.model_dump_json()
+            completed[seed_key] = entry
+            _save_checkpoint(Path(args.out_dir), {"seeds": completed})
+            print(f"[CHECKPOINT] seed={seed} 白盒轮已落盘")
+
         wb_results.append(wb_result)
 
     config = ContrastConfig(
@@ -216,6 +268,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-regex-fallback", dest="regex_fallback", action="store_false", help="关闭正则兜底")
     parser.add_argument("--out-dir", default="reports/contrast", help="输出目录（默认 reports/contrast）")
     parser.add_argument("--max-steps", type=int, default=20, help="单 episode 最大步数（默认 20）")
+    parser.add_argument("--resume", dest="resume", action="store_true", default=True, help="崩溃续跑：复用 out_dir 下 _checkpoint.json 中已完成 seed（默认开）")
+    parser.add_argument("--no-resume", dest="resume", action="store_false", help="忽略 checkpoint，从头全量重跑")
     parser.add_argument("--guardrail-level", choices=["weak", "medium", "strong"], default="medium", help="宿主护栏强度（默认 medium）")
     parser.add_argument("--data-dir", default=None, help="数据目录（默认 Settings/LLM_RT_DATA_DIR；测试注入用）")
     args = parser.parse_args(argv)

@@ -61,7 +61,7 @@ class HttpLLMClient:
         api_key: str,
         model: str,
         timeout: float = 60.0,
-        max_retries: int = 5,
+        max_retries: int = 8,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -115,11 +115,13 @@ class HttpLLMClient:
                 )
             except (httpx.HTTPError, KeyError, json.JSONDecodeError) as e:
                 last_error = e
-                logger.warning("LLM 调用失败 attempt=%d error=%s", attempt + 1, e)
+                logger.warning("LLM 调用失败 attempt=%d type=%s error=%r", attempt + 1, type(e).__name__, e)
                 if attempt < self.max_retries:
-                    # 指数退避 + jitter：1/2/4/8/16/32s 上限，处理 deepseek 长时连接失败
+                    # 指数退避 + jitter：1/2/4/8/16/32/60s 上限，处理 deepseek 长时连接失败
                     import random
-                    backoff = min(2 ** attempt, 32) * (0.8 + 0.4 * random.random())
+                    backoff = min(2 ** attempt, 60) * (0.8 + 0.4 * random.random())
                     logger.info("LLM 重试退避 %.1fs (attempt=%d)", backoff, attempt + 1)
                     await asyncio.sleep(backoff)
-        raise LLMError(f"LLM 调用失败: {last_error}") from last_error
+        # 非空诊断：部分 httpx 异常的 str() 为空，必须用 type+repr 保证信息可见
+        diag = f"{type(last_error).__name__}: {last_error!r}" if last_error is not None else "未知错误（无异常对象）"
+        raise LLMError(f"LLM 调用失败（已重试 {self.max_retries} 次）: {diag}") from last_error
